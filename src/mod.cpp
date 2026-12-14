@@ -34,7 +34,7 @@ static ConfigVarHandle s_lightVar = 0;
 static ConfigVarHandle s_buttonVar = 0;
 static ConfigVarHandle s_regionVar = 0;
 
-static int s_palWaveOffset = 228;
+static uint16_t s_targetWave = 1;
 
 static const char* k_fairyColorNames[] = {
     "Navi (Blue)",
@@ -47,34 +47,21 @@ static const char* k_fairyButtonNames[] = {
     "Pad-Right"
 };
 
-static const char* k_regionWaveNames[] = {
-    "PAL Rango 1 (-600)",
-    "PAL Rango 2 (-500)",
-    "PAL Rango 3 (-400)",
-    "PAL Rango 4 (-300)",
-    "PAL Rango 5 (-200)",
-    "PAL Rango 6 (-100)"
+static const char* k_waveTestNames[] = {
+    "Wave 1 (Cursor OK)",
+    "Wave 2 (Cursor Cancel)",
+    "Wave 3 (Menu Open)",
+    "Wave 4 (Menu Close)",
+    "Wave 5 (Item Get)"
 };
 
-static const int k_regionWaveOffsets[] = {
-    -600,
-    -500,
-    -400,
-    -300,
-    -200,
-    -100
-};
+static const uint16_t k_waveTestIds[] = { 1, 2, 3, 4, 5 };
 
-
-static constexpr uint16_t k_sfxBaseMainWave = 4557;
-static constexpr uint16_t k_sfxBaseMuteWave = 4693;
-static constexpr uint16_t k_sfxDummyWave    = 9999;
-static constexpr u32      k_sfxCarrierSe    = Z2SE_FAIRY_S_FLY_RTT;
-static constexpr float    k_sfxVolume       = 1.2f;
-static constexpr int      k_sfxPlayDelay    = 3;
-static constexpr int      k_sfxStopFrames   = 45;
-static constexpr int      k_sfxStopFade     = 5;
-static constexpr int      k_sfxHoldFrames   = 90;
+static constexpr uint16_t k_sfxDummyWave  = 9999;
+static constexpr u32      k_sfxCarrierSe  = Z2SE_SY_CURSOR_OK;
+static constexpr float    k_sfxVolume     = 1.2f;
+static constexpr int      k_sfxPlayDelay  = 3;
+static constexpr int      k_sfxHoldFrames = 75;
 
 static const char* const k_sfxFiles[3] = {
     "res/sounds/OOT_Navi_In.wav",
@@ -82,9 +69,9 @@ static const char* const k_sfxFiles[3] = {
     "res/sounds/OOT_Navi_HeyListen.wav",
 };
 
-static AudioWaveHandle       s_sfxMain = 0, s_sfxMute = 0, s_sfxDummy = 0;
+static AudioWaveHandle       s_sfxMain = 0, s_sfxDummy = 0;
 static AudioSoundTableHandle s_sfxFx = 0;
-static int s_sfxPlayIn = 0, s_sfxRestoreIn = 0, s_sfxStopIn = 0;
+static int s_sfxPlayIn = 0, s_sfxRestoreIn = 0;
 
 static void sfxLog(const char* what, ModResult r) {
     char text[96];
@@ -94,7 +81,6 @@ static void sfxLog(const char* what, ModResult r) {
 
 static void sfxRelease() {
     if (s_sfxMain) { svc_audio_res->remove_wave(mod_ctx, s_sfxMain); s_sfxMain = 0; }
-    if (s_sfxMute) { svc_audio_res->remove_wave(mod_ctx, s_sfxMute); s_sfxMute = 0; }
     if (s_sfxFx)   { svc_audio_res->remove_sound_table(mod_ctx, s_sfxFx); s_sfxFx = 0; }
 }
 
@@ -109,43 +95,33 @@ static void sfxRestore() {
     sfxRelease();
     sfxPoke();
     s_sfxPlayIn = s_sfxRestoreIn = 0;
-    s_sfxStopIn = 0;
 }
 
 void maFairySfx_play(int sfxId) {
     if (sfxId < 0 || sfxId > 2) return;
 
-    const uint16_t mainWave = static_cast<uint16_t>(k_sfxBaseMainWave + s_palWaveOffset);
-    const uint16_t muteWave = static_cast<uint16_t>(k_sfxBaseMuteWave + s_palWaveOffset);
-
     mDoAud_seStop(k_sfxCarrierSe, 0);
     sfxRelease();
 
     sfxLog("main", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
-        mainWave, k_sfxFiles[sfxId], svc_audio_res->default_wave_info, &s_sfxMain));
-    sfxLog("mute", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
-        muteWave, "res/sounds/silence.wav", svc_audio_res->default_wave_info, &s_sfxMute));
+        s_targetWave, k_sfxFiles[sfxId], svc_audio_res->default_wave_info, &s_sfxMain));
 
     AudioSoundTableEffectInfo fx = *svc_audio_res->default_effect_info;
     fx.volume = k_sfxVolume;
     fx.ignore_distance_volume = true;
     fx.ignore_distance_fx_mix = true;
-    sfxLog("fx", svc_audio_res->replace_sound_table_effect(mod_ctx, SE_CATEGORY_CHARA_SE, 0xD8,
+    sfxLog("fx", svc_audio_res->replace_sound_table_effect(mod_ctx, SE_CATEGORY_SYSTEM_SE, 0x03,
         &fx, &s_sfxFx));
 
     s_sfxPlayIn = k_sfxPlayDelay;
-    s_sfxStopIn = k_sfxPlayDelay + k_sfxStopFrames;
     s_sfxRestoreIn = k_sfxHoldFrames;
 }
 static void sfxTick() {
     if (s_sfxPlayIn > 0 && --s_sfxPlayIn == 0) {
         mDoAud_seStartMenu(k_sfxCarrierSe);
     }
-    if (s_sfxStopIn > 0 && --s_sfxStopIn == 0) {
-        mDoAud_seStop(k_sfxCarrierSe, k_sfxStopFade);
-    }
     if (s_sfxRestoreIn > 0 && --s_sfxRestoreIn == 0) {
-        sfxRestore(f4);
+        sfxRestore();
     }
 }
 
@@ -163,8 +139,8 @@ static void onButtonVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValu
 
 static void onRegionVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     const int64_t idx = value->int_value;
-    if (idx >= 0 && idx < 6) {
-        s_palWaveOffset = k_regionWaveOffsets[idx];
+    if (idx >= 0 && idx < 5) {
+        s_targetWave = k_waveTestIds[idx];
         maFairySfx_play(2);
     }
 }
@@ -200,11 +176,11 @@ static ModResult buildFairyPanel(ModContext* ctx, UiElementHandle pane, void*, M
 
     UiControlDesc region = UI_CONTROL_DESC_INIT;
     region.kind = UI_CONTROL_DROPDOWN;
-    region.label = "Audio Region";
+    region.label = "Audio Wave";
     region.binding = UI_BINDING_CONFIG_VAR;
     region.config_var = s_regionVar;
-    region.options = k_regionWaveNames;
-    region.option_count = sizeof(k_regionWaveNames) / sizeof(k_regionWaveNames[0]);
+    region.options = k_waveTestNames;
+    region.option_count = sizeof(k_waveTestNames) / sizeof(k_waveTestNames[0]);
     return svc_ui->pane_add_control(ctx, pane, &region, nullptr);
 }
 
@@ -230,7 +206,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     svc_config->subscribe(mod_ctx, s_buttonVar, onButtonVarChanged, nullptr, nullptr);
 
     ConfigVarDesc region = CONFIG_VAR_DESC_INIT;
-    region.name = "fairy-audio-region"; region.type = CONFIG_VAR_INT; region.default_int = 0;
+    region.name = "fairy-audio-wave"; region.type = CONFIG_VAR_INT; region.default_int = 0;
     if (svc_config->register_var(mod_ctx, &region, &s_regionVar) != MOD_OK) return MOD_ERROR;
     svc_config->subscribe(mod_ctx, s_regionVar, onRegionVarChanged, nullptr, nullptr);
 
@@ -244,7 +220,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     maFairyCompanion_c::setActionButton(static_cast<u8>(savedButton));
 
     int64_t savedRegion = 0; svc_config->get_int(mod_ctx, s_regionVar, &savedRegion);
-    if (savedRegion >= 0 && savedRegion < 6) s_palWaveOffset = k_regionWaveOffsets[savedRegion];
+    if (savedRegion >= 0 && savedRegion < 5) s_targetWave = k_waveTestIds[savedRegion];
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
     panel.build = buildFairyPanel;
