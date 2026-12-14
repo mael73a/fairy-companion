@@ -303,12 +303,18 @@ int maFairyCompanion_c::Execute() {
 
     sAbilityReady = lockedOnEnemy;
 
-    // --- Hide & seek ---------------------------------------------------
+        // --- Hide & seek & Hey! --------------------------------------------
+    static bool s_prevHasLockTarget = false;
     const bool prevWantHidden = s_wantHidden;
     updateHideSchedule(hasLockTarget);
-    if (s_wantHidden != prevWantHidden) {
-        maFairySfx_play(s_wantHidden); // Implemented in mod.cpp
+
+    if (hasLockTarget && !s_prevHasLockTarget) {
+        maFairySfx_play(2);
     }
+    else if (s_wantHidden != prevWantHidden) {
+        maFairySfx_play(s_wantHidden ? 0 : 1);
+    }
+    s_prevHasLockTarget = hasLockTarget;
 
     const f32 hideScale = updateHideBlend(hasLockTarget);
     scale.x = hideScale;
