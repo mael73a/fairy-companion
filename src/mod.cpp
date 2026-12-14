@@ -74,7 +74,7 @@ static int s_sfxStopIn = 0;
 static void sfxLog(const char* what, ModResult r) {
     char text[96];
     std::snprintf(text, sizeof(text), "FAIRY SFX: %s result=%d", what, static_cast<int>(r));
-    //svc_log->info(mod_ctx, text);
+    svc_log->info(mod_ctx, text);
 }
 
 // Quita lo instalado (no fuerza la reconstruccion)
