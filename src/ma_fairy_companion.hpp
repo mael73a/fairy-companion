@@ -13,9 +13,9 @@ class J3DModel;
 void maFairyHud_init();
 void maFairyHud_shutdown();
 
-// Enter/exit sound for the hide & seek behavior (implemented in mod.cpp).
-// true = the fairy tucks into Link, false = she comes out.
-void maFairySfx_play(bool hiding);
+// Fairy sounds (implemented in mod.cpp)
+// 0 = tuck into Link, 1 = come out, 2 = Hey! (lock-on)
+void maFairySfx_play(int sfxId);
 
 #define MFAIRYC_NAME "mFairyC"
 
@@ -40,23 +40,23 @@ public:
     Z2Creature        mSound;
 
     // --- Flight & Follow Dynamics ---
-    f32 mOrbitAngle;    // Orbit angle around the lock-on target (advances only while locked on)
-    f32 mSwayPhase;     // Lateral sway phase behind Link
-    f32 mBobPhase;      // Vertical bob phase (also drives the aura pulse)
+    f32 mOrbitAngle;
+    f32 mSwayPhase;
+    f32 mBobPhase;
 
     // --- Particle Systems ---
-    u32 mParticleId;    // Soft trail emitter ID (0x72F)
-    u32 mSparkleId;     // Sparkle emitter ID (0x731)
-    u32 mAuraId;        // Body aura emitter ID (0x730)
-    u8  mParticleTimer; // Trail timer
-    u8  mSparkleTimer;  // Sparkle timer
-    u8  mAuraTimer;     // Aura timer
-    u8  mColorId;       // Active color index
+    u32 mParticleId;
+    u32 mSparkleId;
+    u32 mAuraId;
+    u8  mParticleTimer;
+    u8  mSparkleTimer;
+    u8  mAuraTimer;
+    u8  mColorId;
 
     // --- Combat / Ability State ---
-    u32  mFrozenId;     // Frozen/Slowed actor ID (k_noActorId if none)
-    s16  mFrozenTimer;  // Remaining effect frames
-    bool mAffectSlow;   // true = Navi (slowdown), false = Tatl (freeze)
+    u32  mFrozenId;
+    s16  mFrozenTimer;
+    bool mAffectSlow;
 
     virtual ~maFairyCompanion_c();
 
@@ -67,11 +67,10 @@ public:
     int       Draw();
     void      setBaseMtx();
 
-    // Material tinting (applies color to model TEV registers after environment pass)
     void applyFairyTint(J3DModel* i_model);
     void releaseFrozen();
 
-    // --- Global Configuration (Shared across respawns) ---
+    // --- Global Configuration ---
     static u8   sSelectedColor;
     static void setSelectedColor(u8 colorId);
     static u8   getSelectedColor() { return sSelectedColor; }
@@ -94,6 +93,6 @@ public:
     static const ActorProfileDesc sProfile;
 
     // --- HUD Status ---
-    static bool sAbilityReady; // True while locked on an enemy
-    static u32  sExecTick;     // Increments every Execute(); the HUD uses it to detect pause
+    static bool sAbilityReady;
+    static u32  sExecTick;
 };
