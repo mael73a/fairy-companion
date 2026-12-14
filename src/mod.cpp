@@ -32,9 +32,9 @@ static ActorId s_companionId = 0;
 static ConfigVarHandle s_colorVar = 0;
 static ConfigVarHandle s_lightVar = 0;
 static ConfigVarHandle s_buttonVar = 0;
-static ConfigVarHandle s_waveOffsetVar = 0;
+static ConfigVarHandle s_regionVar = 0;
 
-static int s_palWaveOffset = 0;
+static int s_palWaveOffset = 228;
 
 static const char* k_fairyColorNames[] = {
     "Navi (Blue)",
@@ -45,6 +45,20 @@ static const char* k_fairyColorNames[] = {
 static const char* k_fairyButtonNames[] = {
     "Pad-Left",
     "Pad-Right"
+};
+
+static const char* k_regionWaveNames[] = {
+    "PAL (GZ2P01 +228)",
+    "PAL Alt (+224)",
+    "PAL Alt (+232)",
+    "NTSC-U (GZ2E01 +0)"
+};
+
+static const int k_regionWaveOffsets[] = {
+    228,
+    224,
+    232,
+    0
 };
 
 static constexpr uint16_t k_sfxBaseMainWave = 4557;
@@ -142,9 +156,12 @@ static void onButtonVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValu
     maFairyCompanion_c::setActionButton(static_cast<u8>(value->int_value));
 }
 
-static void onWaveOffsetChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    s_palWaveOffset = static_cast<int>(value->int_value);
-    maFairySfx_play(2);
+static void onRegionVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    const int64_t idx = value->int_value;
+    if (idx >= 0 && idx < 4) {
+        s_palWaveOffset = k_regionWaveOffsets[idx];
+        maFairySfx_play(2);
+    }
 }
 
 static ModResult buildFairyPanel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
@@ -176,15 +193,14 @@ static ModResult buildFairyPanel(ModContext* ctx, UiElementHandle pane, void*, M
     result = svc_ui->pane_add_control(ctx, pane, &button, nullptr);
     if (result != MOD_OK) return result;
 
-    UiControlDesc waveOffset = UI_CONTROL_DESC_INIT;
-    waveOffset.kind = UI_CONTROL_SLIDER_INT;
-    waveOffset.label = "PAL Wave Offset";
-    waveOffset.binding = UI_BINDING_CONFIG_VAR;
-    waveOffset.config_var = s_waveOffsetVar;
-    waveOffset.int_min = -500;
-    waveOffset.int_max = 1000;
-    waveOffset.int_step = 1;
-    return svc_ui->pane_add_control(ctx, pane, &waveOffset, nullptr);
+    UiControlDesc region = UI_CONTROL_DESC_INIT;
+    region.kind = UI_CONTROL_DROPDOWN;
+    region.label = "Audio Region";
+    region.binding = UI_BINDING_CONFIG_VAR;
+    region.config_var = s_regionVar;
+    region.options = k_regionWaveNames;
+    region.option_count = sizeof(k_regionWaveNames) / sizeof(k_regionWaveNames[0]);
+    return svc_ui->pane_add_control(ctx, pane, &region, nullptr);
 }
 
 extern "C" {
@@ -208,10 +224,10 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     if (svc_config->register_var(mod_ctx, &button, &s_buttonVar) != MOD_OK) return MOD_ERROR;
     svc_config->subscribe(mod_ctx, s_buttonVar, onButtonVarChanged, nullptr, nullptr);
 
-    ConfigVarDesc waveOffset = CONFIG_VAR_DESC_INIT;
-    waveOffset.name = "fairy-pal-wave-offset"; waveOffset.type = CONFIG_VAR_INT; waveOffset.default_int = 0;
-    if (svc_config->register_var(mod_ctx, &waveOffset, &s_waveOffsetVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_waveOffsetVar, onWaveOffsetChanged, nullptr, nullptr);
+    ConfigVarDesc region = CONFIG_VAR_DESC_INIT;
+    region.name = "fairy-audio-region"; region.type = CONFIG_VAR_INT; region.default_int = 0;
+    if (svc_config->register_var(mod_ctx, &region, &s_regionVar) != MOD_OK) return MOD_ERROR;
+    svc_config->subscribe(mod_ctx, s_regionVar, onRegionVarChanged, nullptr, nullptr);
 
     int64_t savedColor = FAIRY_COLOR_BLUE; svc_config->get_int(mod_ctx, s_colorVar, &savedColor);
     maFairyCompanion_c::setSelectedColor(static_cast<u8>(savedColor));
@@ -222,8 +238,8 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     int64_t savedButton = FAIRY_BUTTON_LEFT; svc_config->get_int(mod_ctx, s_buttonVar, &savedButton);
     maFairyCompanion_c::setActionButton(static_cast<u8>(savedButton));
 
-    int64_t savedOffset = 0; svc_config->get_int(mod_ctx, s_waveOffsetVar, &savedOffset);
-    s_palWaveOffset = static_cast<int>(savedOffset);
+    int64_t savedRegion = 0; svc_config->get_int(mod_ctx, s_regionVar, &savedRegion);
+    if (savedRegion >= 0 && savedRegion < 4) s_palWaveOffset = k_regionWaveOffsets[savedRegion];
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
     panel.build = buildFairyPanel;
