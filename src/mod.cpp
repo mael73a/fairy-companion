@@ -48,18 +48,23 @@ static const char* k_fairyButtonNames[] = {
 };
 
 static const char* k_regionWaveNames[] = {
-    "PAL (GZ2P01 +228)",
-    "PAL Alt (+224)",
-    "PAL Alt (+232)",
-    "NTSC-U (GZ2E01 +0)"
+    "PAL Rango 1 (-600)",
+    "PAL Rango 2 (-500)",
+    "PAL Rango 3 (-400)",
+    "PAL Rango 4 (-300)",
+    "PAL Rango 5 (-200)",
+    "PAL Rango 6 (-100)"
 };
 
 static const int k_regionWaveOffsets[] = {
-    228,
-    224,
-    232,
-    0
+    -600,
+    -500,
+    -400,
+    -300,
+    -200,
+    -100
 };
+
 
 static constexpr uint16_t k_sfxBaseMainWave = 4557;
 static constexpr uint16_t k_sfxBaseMuteWave = 4693;
@@ -140,7 +145,7 @@ static void sfxTick() {
         mDoAud_seStop(k_sfxCarrierSe, k_sfxStopFade);
     }
     if (s_sfxRestoreIn > 0 && --s_sfxRestoreIn == 0) {
-        sfxRestore();
+        sfxRestore(f4);
     }
 }
 
@@ -158,7 +163,7 @@ static void onButtonVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValu
 
 static void onRegionVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     const int64_t idx = value->int_value;
-    if (idx >= 0 && idx < 4) {
+    if (idx >= 0 && idx < 6) {
         s_palWaveOffset = k_regionWaveOffsets[idx];
         maFairySfx_play(2);
     }
@@ -239,7 +244,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     maFairyCompanion_c::setActionButton(static_cast<u8>(savedButton));
 
     int64_t savedRegion = 0; svc_config->get_int(mod_ctx, s_regionVar, &savedRegion);
-    if (savedRegion >= 0 && savedRegion < 4) s_palWaveOffset = k_regionWaveOffsets[savedRegion];
+    if (savedRegion >= 0 && savedRegion < 6) s_palWaveOffset = k_regionWaveOffsets[savedRegion];
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
     panel.build = buildFairyPanel;
