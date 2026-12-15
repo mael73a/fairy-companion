@@ -350,7 +350,9 @@ const ActorProfileDesc maFairyCompanion_c::sProfile = {
     fopAc_ACTOR_e,
     sizeof(maFairyCompanion_c),
     0,
+    0,
     &l_maFairyCompanion_Method,
 };
+
 
 
