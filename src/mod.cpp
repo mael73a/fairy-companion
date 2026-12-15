@@ -1,9 +1,7 @@
 #include "mods/service.hpp"
 #include "mods/svc/actor.h"
 #include "mods/svc/config.h"
-#include "mods/svc/hook.h"
 #include "mods/svc/log.h"
-#include "mods/svc/resource.h"
 #include "mods/svc/ui.h"
 #include "mods/svc/audio_res.h"
 
@@ -19,8 +17,6 @@ DEFINE_MOD();
 IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(ActorService, svc_actor);
 IMPORT_SERVICE(ConfigService, svc_config);
-IMPORT_SERVICE(HookService, svc_hook);
-IMPORT_SERVICE(ResourceService, svc_resource);
 IMPORT_SERVICE(UiService, svc_ui);
 IMPORT_SERVICE(AudioResService, svc_audio_res);
 
@@ -29,33 +25,18 @@ static bool s_hasCompanion = false;
 static bool s_hudInitialized = false;
 static ActorId s_companionId = 0;
 
-static ConfigVarHandle s_colorVar = 0;
 static ConfigVarHandle s_lightVar = 0;
-static ConfigVarHandle s_buttonVar = 0;
-static ConfigVarHandle s_regionVar = 0;
-
+static ConfigVarHandle s_waveVar = 0;
 static uint16_t s_targetWave = 1;
 
-static const char* k_fairyColorNames[] = {
-    "Navi (Blue)",
-    "Tatl (Orange)",
-    "Tael (Purple)"
-};
-
-static const char* k_fairyButtonNames[] = {
-    "Pad-Left",
-    "Pad-Right"
-};
-
 static const char* k_waveTestNames[] = {
-    "Wave 1 (Cursor OK)",
-    "Wave 2 (Cursor Cancel)",
-    "Wave 3 (Menu Open)",
-    "Wave 4 (Menu Close)",
-    "Wave 5 (Item Get)"
+    "Wave 1 (System)",
+    "Wave 2 (System)",
+    "Wave 3 (System)",
+    "Wave 10 (System)",
+    "Wave 50 (System)"
 };
-
-static const uint16_t k_waveTestIds[] = { 1, 2, 3, 4, 5 };
+static const uint16_t k_waveTestIds[] = { 1, 2, 3, 10, 50 };
 
 static constexpr uint16_t k_sfxDummyWave  = 9999;
 static constexpr u32      k_sfxCarrierSe  = Z2SE_SY_CURSOR_OK;
@@ -75,7 +56,7 @@ static int s_sfxPlayIn = 0, s_sfxRestoreIn = 0;
 
 static void sfxLog(const char* what, ModResult r) {
     char text[96];
-    std::snprintf(text, sizeof(text), "FAIRY SFX: %s result=%d", what, static_cast<int>(r));
+    std::snprintf(text, sizeof(text), "NAVI SFX: %s result=%d", what, static_cast<int>(r));
     svc_log->info(mod_ctx, text);
 }
 
@@ -87,8 +68,7 @@ static void sfxRelease() {
 static void sfxPoke() {
     if (s_sfxDummy) { svc_audio_res->remove_wave(mod_ctx, s_sfxDummy); s_sfxDummy = 0; }
     svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS, k_sfxDummyWave,
-        "res/sounds/silence.wav", svc_audio_res->default_wave_info,
-        &s_sfxDummy);
+        "res/sounds/silence.wav", svc_audio_res->default_wave_info, &s_sfxDummy);
 }
 
 static void sfxRestore() {
@@ -125,19 +105,11 @@ static void sfxTick() {
     }
 }
 
-static void onColorVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    maFairyCompanion_c::setSelectedColor(static_cast<u8>(value->int_value));
-}
-
 static void onLightVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     maFairyCompanion_c::setLightEnabled(value->bool_value);
 }
 
-static void onButtonVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    maFairyCompanion_c::setActionButton(static_cast<u8>(value->int_value));
-}
-
-static void onRegionVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+static void onWaveVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     const int64_t idx = value->int_value;
     if (idx >= 0 && idx < 5) {
         s_targetWave = k_waveTestIds[idx];
@@ -145,43 +117,23 @@ static void onRegionVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValu
     }
 }
 
-static ModResult buildFairyPanel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
-    UiControlDesc color = UI_CONTROL_DESC_INIT;
-    color.kind = UI_CONTROL_DROPDOWN;
-    color.label = "Fairy Color";
-    color.binding = UI_BINDING_CONFIG_VAR;
-    color.config_var = s_colorVar;
-    color.options = k_fairyColorNames;
-    color.option_count = sizeof(k_fairyColorNames) / sizeof(k_fairyColorNames[0]);
-    ModResult result = svc_ui->pane_add_control(ctx, pane, &color, nullptr);
-    if (result != MOD_OK) return result;
-
+static ModResult buildNaviPanel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
     UiControlDesc light = UI_CONTROL_DESC_INIT;
     light.kind = UI_CONTROL_TOGGLE;
-    light.label = "Fairy Light";
+    light.label = "Navi Light";
     light.binding = UI_BINDING_CONFIG_VAR;
     light.config_var = s_lightVar;
-    result = svc_ui->pane_add_control(ctx, pane, &light, nullptr);
+    ModResult result = svc_ui->pane_add_control(ctx, pane, &light, nullptr);
     if (result != MOD_OK) return result;
 
-    UiControlDesc button = UI_CONTROL_DESC_INIT;
-    button.kind = UI_CONTROL_DROPDOWN;
-    button.label = "Action Button";
-    button.binding = UI_BINDING_CONFIG_VAR;
-    button.config_var = s_buttonVar;
-    button.options = k_fairyButtonNames;
-    button.option_count = sizeof(k_fairyButtonNames) / sizeof(k_fairyButtonNames[0]);
-    result = svc_ui->pane_add_control(ctx, pane, &button, nullptr);
-    if (result != MOD_OK) return result;
-
-    UiControlDesc region = UI_CONTROL_DESC_INIT;
-    region.kind = UI_CONTROL_DROPDOWN;
-    region.label = "Audio Wave";
-    region.binding = UI_BINDING_CONFIG_VAR;
-    region.config_var = s_regionVar;
-    region.options = k_waveTestNames;
-    region.option_count = sizeof(k_waveTestNames) / sizeof(k_waveTestNames[0]);
-    return svc_ui->pane_add_control(ctx, pane, &region, nullptr);
+    UiControlDesc wave = UI_CONTROL_DESC_INIT;
+    wave.kind = UI_CONTROL_DROPDOWN;
+    wave.label = "Navi Audio Wave";
+    wave.binding = UI_BINDING_CONFIG_VAR;
+    wave.config_var = s_waveVar;
+    wave.options = k_waveTestNames;
+    wave.option_count = sizeof(k_waveTestNames) / sizeof(k_waveTestNames[0]);
+    return svc_ui->pane_add_control(ctx, pane, &wave, nullptr);
 }
 
 extern "C" {
@@ -190,40 +142,24 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     if (svc_actor->register_actor(mod_ctx, &maFairyCompanion_c::sProfile, &maFairyCompanion_c::sProcName, &maFairyCompanion_c::sActorHandle) != MOD_OK) return MOD_ERROR;
     s_registered = true;
 
-    ConfigVarDesc color = CONFIG_VAR_DESC_INIT;
-    color.name = "fairy-color"; color.type = CONFIG_VAR_INT; color.default_int = FAIRY_COLOR_BLUE;
-    if (svc_config->register_var(mod_ctx, &color, &s_colorVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_colorVar, onColorVarChanged, nullptr, nullptr);
-
     ConfigVarDesc light = CONFIG_VAR_DESC_INIT;
-    light.name = "fairy-light"; light.type = CONFIG_VAR_BOOL; light.default_bool = true;
+    light.name = "navi-light"; light.type = CONFIG_VAR_BOOL; light.default_bool = true;
     if (svc_config->register_var(mod_ctx, &light, &s_lightVar) != MOD_OK) return MOD_ERROR;
     svc_config->subscribe(mod_ctx, s_lightVar, onLightVarChanged, nullptr, nullptr);
 
-    ConfigVarDesc button = CONFIG_VAR_DESC_INIT;
-    button.name = "fairy-button"; button.type = CONFIG_VAR_INT; button.default_int = FAIRY_BUTTON_LEFT;
-    if (svc_config->register_var(mod_ctx, &button, &s_buttonVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_buttonVar, onButtonVarChanged, nullptr, nullptr);
-
-    ConfigVarDesc region = CONFIG_VAR_DESC_INIT;
-    region.name = "fairy-audio-wave"; region.type = CONFIG_VAR_INT; region.default_int = 0;
-    if (svc_config->register_var(mod_ctx, &region, &s_regionVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_regionVar, onRegionVarChanged, nullptr, nullptr);
-
-    int64_t savedColor = FAIRY_COLOR_BLUE; svc_config->get_int(mod_ctx, s_colorVar, &savedColor);
-    maFairyCompanion_c::setSelectedColor(static_cast<u8>(savedColor));
+    ConfigVarDesc wave = CONFIG_VAR_DESC_INIT;
+    wave.name = "navi-wave"; wave.type = CONFIG_VAR_INT; wave.default_int = 0;
+    if (svc_config->register_var(mod_ctx, &wave, &s_waveVar) != MOD_OK) return MOD_ERROR;
+    svc_config->subscribe(mod_ctx, s_waveVar, onWaveVarChanged, nullptr, nullptr);
 
     bool savedLight = true; svc_config->get_bool(mod_ctx, s_lightVar, &savedLight);
     maFairyCompanion_c::setLightEnabled(savedLight);
 
-    int64_t savedButton = FAIRY_BUTTON_LEFT; svc_config->get_int(mod_ctx, s_buttonVar, &savedButton);
-    maFairyCompanion_c::setActionButton(static_cast<u8>(savedButton));
-
-    int64_t savedRegion = 0; svc_config->get_int(mod_ctx, s_regionVar, &savedRegion);
-    if (savedRegion >= 0 && savedRegion < 5) s_targetWave = k_waveTestIds[savedRegion];
+    int64_t savedWave = 0; svc_config->get_int(mod_ctx, s_waveVar, &savedWave);
+    if (savedWave >= 0 && savedWave < 5) s_targetWave = k_waveTestIds[savedWave];
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
-    panel.build = buildFairyPanel;
+    panel.build = buildNaviPanel;
     if (svc_ui->register_mods_panel(mod_ctx, &panel) != MOD_OK) return MOD_ERROR;
 
     sfxPoke();
