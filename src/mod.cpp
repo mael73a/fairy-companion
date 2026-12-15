@@ -182,7 +182,7 @@ MOD_EXPORT ModResult mod_update(ModError*) {
     }
 
     if (!s_naviInit) {
-        s_naviPos = { player->current.pos.x, player->current.pos.y + 150.0f, player->current.pos.z };
+       s_naviPos.set(player->current.pos.x, player->current.pos.y + 150.0f, player->current.pos.z);
         s_naviInit = true;
     }
 
