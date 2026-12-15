@@ -20,9 +20,11 @@ configure_file(mod.json.in "${CMAKE_CURRENT_BINARY_DIR}/mod.json" @ONLY NEWLINE_
 add_mod(my_mod
         FEATURES game
         SOURCES src/mod.cpp
+        src/ma_fairy_companion.cpp
         MOD_JSON "${CMAKE_CURRENT_BINARY_DIR}/mod.json"
         RES_DIR res
         OVERLAY_DIR overlay
         TEXTURES_DIR textures
 )
+
 
