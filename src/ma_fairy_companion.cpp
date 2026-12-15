@@ -296,12 +296,12 @@ void maFairyCompanion_c::setBaseMtx() {
 
 void maFairyCompanion_c::applyFairyTint(J3DModel* i_model) {
     J3DModelData* modelData = i_model->getModelData();
-    const J3DGXColorS10 tevCol = {
-        static_cast<s16>(k_naviBodyR),
-        static_cast<s16>(k_naviBodyG),
-        static_cast<s16>(k_naviBodyB),
-        0xFF
-    };
+    J3DGXColorS10 tevCol;
+    tevCol.r = static_cast<s16>(k_naviBodyR);
+    tevCol.g = static_cast<s16>(k_naviBodyG);
+    tevCol.b = static_cast<s16>(k_naviBodyB);
+    tevCol.a = 0xFF;
+
     for (u16 i = 0; i < modelData->getMaterialNum(); i++) {
         J3DMaterial* mat = modelData->getMaterialNodePointer(i);
         if (mat != NULL) {
@@ -347,8 +347,7 @@ static actor_method_class l_maFairyCompanion_Method = {
 
 const ActorProfileDesc maFairyCompanion_c::sProfile = {
     MFAIRYC_NAME,
-    &l_maFairyCompanion_Method,
-    sizeof(maFairyCompanion_c),
     fopAc_ACTOR_e,
+    sizeof(maFairyCompanion_c),
+    &l_maFairyCompanion_Method,
 };
-
