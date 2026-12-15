@@ -346,11 +346,11 @@ static actor_method_class l_maFairyCompanion_Method = {
 };
 
 const ActorProfileDesc maFairyCompanion_c::sProfile = {
- const ActorProfileDesc maFairyCompanion_c::sProfile = {
     MFAIRYC_NAME,
     fopAc_ACTOR_e,
     sizeof(maFairyCompanion_c),
     0,
     &l_maFairyCompanion_Method,
 };
+
 
