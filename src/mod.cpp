@@ -2,12 +2,14 @@
 #include "mods/svc/actor.h"
 #include "mods/svc/config.h"
 #include "mods/svc/log.h"
-#include "mods/svc/resource.h"
 #include "mods/svc/ui.h"
 
 #include "d/actor/d_a_player.h"
 #include "ma_fairy_companion.hpp"
 
+#include <cstdlib>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #ifdef _WIN32
@@ -20,7 +22,6 @@ DEFINE_MOD();
 IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(ActorService, svc_actor);
 IMPORT_SERVICE(ConfigService, svc_config);
-IMPORT_SERVICE(ResourceService, svc_resource);
 IMPORT_SERVICE(UiService, svc_ui);
 
 static bool s_registered = false;
@@ -43,32 +44,42 @@ static const char* k_fairyButtonNames[] = {
     "Pad-Right"
 };
 
-static const char* const k_sfxFiles[3] = {
-    "res/sounds/OOT_Navi_In.wav",
-    "res/sounds/OOT_Navi_Out.wav",
-    "res/sounds/OOT_Navi_HeyListen.wav",
+static const char* const k_wavNames[3] = {
+    "OOT_Navi_In.wav",
+    "OOT_Navi_Out.wav",
+    "OOT_Navi_HeyListen.wav",
 };
 
-static std::vector<uint8_t> s_wavBuffers[3];
+static std::vector<char> s_wavBuffers[3];
 
 static void loadAllWavs() {
+#ifdef _WIN32
+    const char* appdata = std::getenv("APPDATA");
+    std::string baseDir = appdata ? (std::string(appdata) + "\\TwilitRealm\\Dusklight\\mods\\navi_sounds\\") : "mods\\navi_sounds\\";
+
     for (int i = 0; i < 3; i++) {
-        size_t size = 0;
-        if (svc_resource->read_file(mod_ctx, k_sfxFiles[i], nullptr, 0, &size) == MOD_OK && size > 0) {
-            s_wavBuffers[i].resize(size);
-            svc_resource->read_file(mod_ctx, k_sfxFiles[i], s_wavBuffers[i].data(), size, &size);
-            svc_log->info(mod_ctx, k_sfxFiles[i]);
+        std::string fullPath = baseDir + k_wavNames[i];
+        std::ifstream file(fullPath, std::ios::binary | std::ios::ate);
+        if (file.is_open()) {
+            std::streamsize size = file.tellg();
+            if (size > 0) {
+                file.seekg(0, std::ios::beg);
+                s_wavBuffers[i].resize(static_cast<size_t>(size));
+                file.read(s_wavBuffers[i].data(), size);
+                svc_log->info(mod_ctx, ("WAV cargado: " + fullPath).c_str());
+            }
         } else {
-            svc_log->error(mod_ctx, k_sfxFiles[i]);
+            svc_log->error(mod_ctx, ("Falta WAV en: " + fullPath).c_str());
         }
     }
+#endif
 }
 
 void maFairySfx_play(int sfxId) {
     if (sfxId < 0 || sfxId > 2) return;
 #ifdef _WIN32
     if (!s_wavBuffers[sfxId].empty()) {
-        PlaySoundA(reinterpret_cast<LPCSTR>(s_wavBuffers[sfxId].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        PlaySoundA(s_wavBuffers[sfxId].data(), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
 #endif
 }
