@@ -8,9 +8,25 @@
 class mDoExt_McaMorfSO;
 class J3DModel;
 
-void naviSfx_play(int sfxId);
+void maFairyHud_init();
+void maFairyHud_shutdown();
+
+// 0 = entra en Link, 1 = sale de Link, 2 = Hey! (apuntar Z/L)
+void maFairySfx_play(int sfxId);
 
 #define MFAIRYC_NAME "mFairyC"
+
+enum FairyColor_e {
+    FAIRY_COLOR_BLUE = 0,
+    FAIRY_COLOR_ORANGE = 1,
+    FAIRY_COLOR_PURPLE = 2,
+    FAIRY_COLOR_GREEN = 3,
+};
+
+enum FairyButton_e {
+    FAIRY_BUTTON_LEFT = 0,
+    FAIRY_BUTTON_RIGHT = 1,
+};
 
 class maFairyCompanion_c : public fopAc_ac_c {
 public:
@@ -27,6 +43,11 @@ public:
     u8  mParticleTimer;
     u8  mSparkleTimer;
     u8  mAuraTimer;
+    u8  mColorId;
+
+    u32  mFrozenId;
+    s16  mFrozenTimer;
+    bool mAffectSlow;
 
     virtual ~maFairyCompanion_c();
 
@@ -38,9 +59,21 @@ public:
     void      setBaseMtx();
 
     void applyFairyTint(J3DModel* i_model);
+    void releaseFrozen();
+
+    static u8   sSelectedColor;
+    static void setSelectedColor(u8 colorId);
+    static u8   getSelectedColor() { return sSelectedColor; }
 
     static bool sLightEnabled;
     static void setLightEnabled(bool enabled) { sLightEnabled = enabled; }
+    static bool getLightEnabled() { return sLightEnabled; }
+
+    static u8   sActionButton;
+    static void setActionButton(u8 button) {
+        sActionButton = (button <= FAIRY_BUTTON_RIGHT) ? button : FAIRY_BUTTON_LEFT;
+    }
+    static u8   getActionButton() { return sActionButton; }
 
     static int createHeapCallBack(fopAc_ac_c*);
 
@@ -48,6 +81,6 @@ public:
     static ActorHandle            sActorHandle;
     static const ActorProfileDesc sProfile;
 
-    static u32 sExecTick;
+    static bool sAbilityReady;
+    static u32  sExecTick;
 };
-
