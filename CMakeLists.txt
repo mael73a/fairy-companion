@@ -26,3 +26,6 @@ add_mod(my_mod
         OVERLAY_DIR overlay
         TEXTURES_DIR textures
 )
+if (WIN32)
+    target_link_libraries(my_mod PRIVATE winmm)
+endif ()
