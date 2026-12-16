@@ -1,161 +1,126 @@
 #include "mods/service.hpp"
+#include "mods/svc/actor.h"
 #include "mods/svc/config.h"
+#include "mods/svc/hook.h"
 #include "mods/svc/log.h"
+#include "mods/svc/resource.h"
 #include "mods/svc/ui.h"
+#include "mods/svc/audio_res.h"
 
-#include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_player.h"
-#include "d/d_attention.h"
-#include "d/d_com_inf_game.h"
-#include "d/d_kankyo.h"
-#include "f_op/f_op_actor_mng.h"
 #include "m_Do/m_Do_audio.h"
 #include "Z2AudioLib/Z2SeMgr.h"
+#include "ma_fairy_companion.hpp"
 
-#include <cmath>
+#include <cstdio>
 
 DEFINE_MOD();
 
 IMPORT_SERVICE(LogService, svc_log);
+IMPORT_SERVICE(ActorService, svc_actor);
 IMPORT_SERVICE(ConfigService, svc_config);
+IMPORT_SERVICE(HookService, svc_hook);
+IMPORT_SERVICE(ResourceService, svc_resource);
 IMPORT_SERVICE(UiService, svc_ui);
+IMPORT_SERVICE(AudioResService, svc_audio_res);
 
+static bool s_registered = false;
+static bool s_hasCompanion = false;
+static bool s_hudInitialized = false;
+static ActorId s_companionId = 0;
+
+static ConfigVarHandle s_colorVar = 0;
 static ConfigVarHandle s_lightVar = 0;
-static ConfigVarHandle s_soundVar = 0;
-static bool s_lightEnabled = true;
-static bool s_soundEnabled = true;
+static ConfigVarHandle s_buttonVar = 0;
 
-static f32 s_orbitAngle = 0.0f;
-static f32 s_swayPhase = 0.0f;
-static f32 s_bobPhase = 1.5f;
-static int s_tick = 0;
+static const char* k_fairyColorNames[] = {
+    "Navi (Blue)",
+    "Tatl (Orange)",
+    "Tael (Purple)"
+};
 
-static void playNaviSound(int mode) {
-    if (!s_soundEnabled) return;
-    if (mode == 1) {
-        // Al fijar objetivo con Z/L
-        mDoAud_seStartMenu(Z2SE_FAIRY_S_FLY_RTT);
-    } else {
-        // Al cambiar ajustes o moverse
-        mDoAud_seStartMenu(Z2SE_SY_CURSOR_OK);
+static const char* k_fairyButtonNames[] = {
+    "Pad-Left",
+    "Pad-Right"
+};
+
+static constexpr uint16_t k_sfxMainWave   = 4557;
+static constexpr uint16_t k_sfxMuteWave   = 4693;
+static constexpr uint16_t k_sfxDummyWave  = 9999;
+static constexpr u32      k_sfxCarrierSe  = Z2SE_FAIRY_S_FLY_RTT;
+static constexpr float    k_sfxVolume     = 1.2f;
+static constexpr int      k_sfxPlayDelay  = 3;
+static constexpr int      k_sfxStopFrames = 45;
+static constexpr int      k_sfxStopFade   = 5;
+static constexpr int      k_sfxHoldFrames = 90;
+
+static const char* const k_sfxFiles[3] = {
+    "res/sounds/OOT_Navi_In.wav",
+    "res/sounds/OOT_Navi_Out.wav",
+    "res/sounds/OOT_Navi_HeyListen.wav",
+};
+
+static AudioWaveHandle       s_sfxMain = 0, s_sfxMute = 0, s_sfxDummy = 0;
+static AudioSoundTableHandle s_sfxFx = 0;
+static int s_sfxPlayIn = 0, s_sfxRestoreIn = 0, s_sfxStopIn = 0;
+
+static void sfxLog(const char* what, ModResult r) {
+    char text[96];
+    std::snprintf(text, sizeof(text), "FAIRY SFX: %s result=%d", what, static_cast<int>(r));
+    svc_log->info(mod_ctx, text);
+}
+
+static void sfxRelease() {
+    if (s_sfxMain) { svc_audio_res->remove_wave(mod_ctx, s_sfxMain); s_sfxMain = 0; }
+    if (s_sfxMute) { svc_audio_res->remove_wave(mod_ctx, s_sfxMute); s_sfxMute = 0; }
+    if (s_sfxFx)   { svc_audio_res->remove_sound_table(mod_ctx, s_sfxFx); s_sfxFx = 0; }
+}
+
+static void sfxPoke() {
+    if (s_sfxDummy) { svc_audio_res->remove_wave(mod_ctx, s_sfxDummy); s_sfxDummy = 0; }
+    svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS, k_sfxDummyWave,
+        "res/sounds/silence.wav", svc_audio_res->default_wave_info,
+        &s_sfxDummy);
+}
+
+static void sfxRestore() {
+    sfxRelease();
+    sfxPoke();
+    s_sfxPlayIn = s_sfxRestoreIn = 0;
+    s_sfxStopIn = 0;
+}
+
+void maFairySfx_play(int sfxId) {
+    if (sfxId < 0 || sfxId > 2) return;
+
+    mDoAud_seStop(k_sfxCarrierSe, 0);
+    sfxRelease();
+
+    sfxLog("main", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
+        k_sfxMainWave, k_sfxFiles[sfxId], svc_audio_res->default_wave_info, &s_sfxMain));
+    sfxLog("mute", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
+        k_sfxMuteWave, "res/sounds/silence.wav", svc_audio_res->default_wave_info, &s_sfxMute));
+
+    AudioSoundTableEffectInfo fx = *svc_audio_res->default_effect_info;
+    fx.volume = k_sfxVolume;
+    fx.ignore_distance_volume = true;
+    fx.ignore_distance_fx_mix = true;
+    sfxLog("fx", svc_audio_res->replace_sound_table_effect(mod_ctx, SE_CATEGORY_CHARA_SE, 0xD8,
+        &fx, &s_sfxFx));
+
+    s_sfxPlayIn = k_sfxPlayDelay;
+    s_sfxStopIn = k_sfxPlayDelay + k_sfxStopFrames;
+    s_sfxRestoreIn = k_sfxHoldFrames;
+}
+    // --- Hide & seek & Hey! --------------------------------------------
+    static bool s_prevHasLockTarget = false;
+    const bool prevWantHidden = s_wantHidden;
+    updateHideSchedule(hasLockTarget);
+
+    if (hasLockTarget && !s_prevHasLockTarget) {
+        maFairySfx_play(2);
     }
-}
-
-static void onLightChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* val, const ConfigVarValue*, void*) {
-    s_lightEnabled = val->bool_value;
-}
-
-static void onSoundChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* val, const ConfigVarValue*, void*) {
-    s_soundEnabled = val->bool_value;
-    if (s_soundEnabled) {
-        playNaviSound(1);
+    else if (s_wantHidden != prevWantHidden) {
+        maFairySfx_play(s_wantHidden ? 0 : 1);
     }
-}
-
-static ModResult buildPanel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
-    UiControlDesc light = UI_CONTROL_DESC_INIT;
-    light.kind = UI_CONTROL_TOGGLE;
-    light.label = "Navi Light";
-    light.binding = UI_BINDING_CONFIG_VAR;
-    light.config_var = s_lightVar;
-    ModResult r = svc_ui->pane_add_control(ctx, pane, &light, nullptr);
-    if (r != MOD_OK) return r;
-
-    UiControlDesc sound = UI_CONTROL_DESC_INIT;
-    sound.kind = UI_CONTROL_TOGGLE;
-    sound.label = "Navi Sound";
-    sound.binding = UI_BINDING_CONFIG_VAR;
-    sound.config_var = s_soundVar;
-    return svc_ui->pane_add_control(ctx, pane, &sound, nullptr);
-}
-
-extern "C" {
-
-MOD_EXPORT ModResult mod_initialize(ModError*) {
-    ConfigVarDesc light = CONFIG_VAR_DESC_INIT;
-    light.name = "navi-light";
-    light.type = CONFIG_VAR_BOOL;
-    light.default_bool = true;
-    if (svc_config->register_var(mod_ctx, &light, &s_lightVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_lightVar, onLightChanged, nullptr, nullptr);
-
-    ConfigVarDesc sound = CONFIG_VAR_DESC_INIT;
-    sound.name = "navi-sound";
-    sound.type = CONFIG_VAR_BOOL;
-    sound.default_bool = true;
-    if (svc_config->register_var(mod_ctx, &sound, &s_soundVar) != MOD_OK) return MOD_ERROR;
-    svc_config->subscribe(mod_ctx, s_soundVar, onSoundChanged, nullptr, nullptr);
-
-    svc_config->get_bool(mod_ctx, s_lightVar, &s_lightEnabled);
-    svc_config->get_bool(mod_ctx, s_soundVar, &s_soundEnabled);
-
-    UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
-    panel.build = buildPanel;
-    if (svc_ui->register_mods_panel(mod_ctx, &panel) != MOD_OK) return MOD_ERROR;
-
-    svc_log->info(mod_ctx, "Navi Companion (nuevo) listo");
-    return MOD_OK;
-}
-
-MOD_EXPORT ModResult mod_update(ModError*) {
-    daPy_py_c* player = daPy_getPlayerActorClass();
-    if (player == nullptr) return MOD_OK;
-
-    s_tick++;
-    dAttention_c* att = dComIfGp_getAttention();
-    const bool locked = (att != nullptr && att->LockonTruth());
-    fopAc_ac_c* target = locked ? att->LockonTarget(0) : nullptr;
-
-    static bool prevLocked = false;
-    if (locked && !prevLocked) {
-        playNaviSound(1);
-    }
-    prevLocked = locked;
-
-    constexpr float pi = 3.14159265f;
-    cXyz pos;
-
-    if (locked && target != nullptr) {
-        s_orbitAngle += 0.08f;
-        pos.set(
-            target->current.pos.x + 55.0f * std::sin(s_orbitAngle),
-            target->current.pos.y + 95.0f,
-            target->current.pos.z + 55.0f * std::cos(s_orbitAngle)
-        );
-    } else {
-        float rad = (player->current.angle.y * (pi / 32768.0f)) + pi;
-        s_swayPhase += 0.03f;
-        s_bobPhase += 0.04f;
-        float sway = 65.0f * std::sin(s_swayPhase);
-        float bob = 25.0f * std::sin(s_bobPhase);
-
-        pos.set(
-            player->current.pos.x + 30.0f * std::sin(rad) + sway * std::cos(rad),
-            player->current.pos.y + 150.0f + bob,
-            player->current.pos.z + 30.0f * std::cos(rad) - sway * std::sin(rad)
-        );
-    }
-
-    // Luz azul de Navi en zonas oscuras (noche o interiores)
-    if (s_lightEnabled && (dKy_Indoor_check() || dKy_daynight_check())) {
-        GXColor col = { 0, 140, 255, 255 };
-        float intensity = dKy_Indoor_check() ? 1.2f : 0.7f;
-        dKy_WolfEyeLight_set(&pos, 0.0f, 0.0f, 60.0f, &col, intensity, 0, 3);
-    }
-
-    // Estela / brillo visible cada pocos frames usando partículas del juego
-    if (s_tick % 4 == 0) {
-        csXyz rot = { 0, 0, 0 };
-        GXColor prm = { 90, 190, 255, 255 };
-        GXColor env = { 20, 80, 220, 255 };
-        dComIfGp_particle_set(0x72F, &pos, &player->tevStr, &rot, nullptr, 255, nullptr, -1, &prm, &env, nullptr);
-    }
-
-    return MOD_OK;
-}
-
-MOD_EXPORT ModResult mod_shutdown(ModError*) {
-    return MOD_OK;
-}
-
-}
+    s_prevHasLockTarget = hasLockTarget;
