@@ -9,27 +9,49 @@
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_player.h"
 #include "d/d_attention.h"
+#include "d/d_bomb.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_kankyo.h"
 #include "f_op/f_op_actor_mng.h"
+#include "m_Do/m_Do_controller_pad.h"
 #include "m_Do/m_Do_ext.h"
 #include "m_Do/m_Do_mtx.h"
 
 static constexpr u32 k_heapSize = 0x1100;
-static constexpr u8 k_defaultFloorCol = 0xFF;
-static constexpr u8 k_particleInterval = 8;
-static constexpr u8 k_auraInterval = 1;
+static constexpr u8  k_defaultFloorCol = 0xFF;
+static constexpr u32 k_noActorId = 0xFFFFFFFF;
+static constexpr s16 k_tatlFreezeFrames = 150;
+static constexpr s16 k_naviSlowFrames = 240;
+static constexpr int k_slowRunEvery = 3;
+static constexpr u8  k_particleInterval = 8;
+static constexpr u8  k_auraInterval = 1;
 static constexpr u32 k_fairyTintReg = 1;
 
 static constexpr f32 k_pi = 3.14159265358979323846f;
 static constexpr f32 k_twoPi = 2.0f * k_pi;
 static constexpr f32 k_angleToRad = k_pi / 32768.0f;
 
-static constexpr u8 k_naviBodyR = 0,   k_naviBodyG = 117, k_naviBodyB = 235;
-static constexpr u8 k_naviPrmR  = 80,  k_naviPrmG  = 180, k_naviPrmB  = 255;
-static constexpr u8 k_naviEnvR  = 20,  k_naviEnvG  = 60,  k_naviEnvB  = 200;
-static constexpr u8 k_naviAuraR = 70,  k_naviAuraG = 170, k_naviAuraB = 255;
-static constexpr u8 k_naviAuraAlpha = 140;
+struct FairyTint_s {
+    u8 bodyR, bodyG, bodyB;
+    u8 prmR, prmG, prmB;
+    u8 envR, envG, envB;
+    u8 auraR, auraG, auraB;
+    u8 auraAlpha;
+};
+
+static const FairyTint_s k_fairyTints[] = {
+    {   0, 117, 235,   80, 180, 255,   20,  60, 200,   70, 170, 255, 140 }, // Navi
+    { 200, 150,  20,  255, 190,  70,  200,  90,  10,  255, 175,  60, 140 }, // Tatl
+    { 204,   0, 240,  102,   0,  80,  100,  20, 200,  175,  90, 255, 140 }, // Tael
+    {  50, 255,  80,  110, 255, 140,   20, 180,  50,   90, 255, 120, 140 }, // Green
+};
+
+static constexpr u8 k_fairyTintCount = static_cast<u8>(sizeof(k_fairyTints) / sizeof(k_fairyTints[0]));
+
+static inline const FairyTint_s& getFairyTint(u8 colorId) {
+    if (colorId >= k_fairyTintCount) colorId = FAIRY_COLOR_BLUE;
+    return k_fairyTints[colorId];
+}
 
 static inline void wrapAngle(f32& angle) {
     if (angle > k_twoPi) angle -= k_twoPi;
@@ -91,10 +113,20 @@ static f32 updateHideBlend(bool hasLockTarget) {
     return (s < 0.001f) ? 0.001f : s;
 }
 
-bool        maFairyCompanion_c::sLightEnabled = true;
-u32         maFairyCompanion_c::sExecTick     = 0;
-s16         maFairyCompanion_c::sProcName     = -1;
-ActorHandle maFairyCompanion_c::sActorHandle  = -1;
+u8          maFairyCompanion_c::sSelectedColor = FAIRY_COLOR_BLUE;
+bool        maFairyCompanion_c::sLightEnabled  = true;
+u8          maFairyCompanion_c::sActionButton  = FAIRY_BUTTON_LEFT;
+bool        maFairyCompanion_c::sAbilityReady  = false;
+u32         maFairyCompanion_c::sExecTick      = 0;
+s16         maFairyCompanion_c::sProcName      = -1;
+ActorHandle maFairyCompanion_c::sActorHandle   = -1;
+
+void maFairyHud_init() {}
+void maFairyHud_shutdown() {}
+
+void maFairyCompanion_c::setSelectedColor(u8 colorId) {
+    sSelectedColor = (colorId < k_fairyTintCount) ? colorId : FAIRY_COLOR_BLUE;
+}
 
 maFairyCompanion_c::~maFairyCompanion_c() {}
 
@@ -116,12 +148,16 @@ cPhs_Step maFairyCompanion_c::create() {
     mOrbitAngle = 0.0f;
     mSwayPhase = 0.0f;
     mBobPhase = 1.5f;
+    mColorId = sSelectedColor;
     mParticleId = 0;
     mParticleTimer = 0;
     mSparkleId = 0;
     mSparkleTimer = 0;
     mAuraId = 0;
     mAuraTimer = 0;
+    mFrozenId = k_noActorId;
+    mFrozenTimer = 0;
+    mAffectSlow = false;
 
     Execute();
     return cPhs_COMPLEATE_e;
@@ -143,7 +179,19 @@ int maFairyCompanion_c::createHeapCallBack(fopAc_ac_c* i_this) {
     return static_cast<maFairyCompanion_c*>(i_this)->CreateHeap();
 }
 
+void maFairyCompanion_c::releaseFrozen() {
+    if (mFrozenId != k_noActorId) {
+        fopAc_ac_c* affected = fopAcM_SearchByID(mFrozenId);
+        if (affected != NULL && fpcM_IsPause(affected, 1)) {
+            fpcM_PauseDisable(affected, 1);
+        }
+        mFrozenId = k_noActorId;
+        mFrozenTimer = 0;
+    }
+}
+
 int maFairyCompanion_c::Delete() {
+    releaseFrozen();
     resetHideState();
     if (heap != NULL && mpModelMorf != NULL) {
         mpModelMorf->stopZelAnime();
@@ -158,21 +206,29 @@ int maFairyCompanion_c::Execute() {
         s_baseScale = scale.x;
     }
 
+    if (mColorId != sSelectedColor) {
+        releaseFrozen();
+        mColorId = sSelectedColor;
+    }
+
     daPy_py_c* player = daPy_getPlayerActorClass();
     daAlink_c* alink = daAlink_getAlinkActorClass();
 
     dAttention_c* attention = dComIfGp_getAttention();
     const bool hasLockTarget = (attention != NULL && attention->LockonTruth());
     fopAc_ac_c* lockTarget = hasLockTarget ? attention->LockonTarget(0) : NULL;
+    const bool lockedOnEnemy = (lockTarget != NULL && fopAcM_IsActor(lockTarget) && lockTarget->group == fopAc_ENEMY_e);
+    sAbilityReady = lockedOnEnemy;
 
+    // --- Hide & seek & Hey! --------------------------------------------
     static bool s_prevHasLockTarget = false;
     const bool prevWantHidden = s_wantHidden;
     updateHideSchedule(hasLockTarget);
 
     if (hasLockTarget && !s_prevHasLockTarget) {
-        naviSfx_play(2);
+        maFairySfx_play(2);
     } else if (s_wantHidden != prevWantHidden) {
-        naviSfx_play(s_wantHidden ? 0 : 1);
+        maFairySfx_play(s_wantHidden ? 0 : 1);
     }
     s_prevHasLockTarget = hasLockTarget;
 
@@ -237,11 +293,60 @@ int maFairyCompanion_c::Execute() {
         shape_angle.y = fopAcM_searchPlayerAngleY(this);
     }
 
+    if (mFrozenId != k_noActorId) {
+        fopAc_ac_c* affected = fopAcM_SearchByID(mFrozenId);
+        if (affected == NULL || --mFrozenTimer <= 0) {
+            releaseFrozen();
+        } else {
+            const bool shouldPause = mAffectSlow ? ((mFrozenTimer % k_slowRunEvery) != 0) : true;
+            if (shouldPause) {
+                if (!fpcM_IsPause(affected, 1)) fpcM_PauseEnable(affected, 1);
+            } else {
+                if (fpcM_IsPause(affected, 1)) fpcM_PauseDisable(affected, 1);
+            }
+        }
+    }
+
+    bool actionPressed = false;
+    switch (sActionButton) {
+    case FAIRY_BUTTON_RIGHT:
+        actionPressed = (mDoCPd_c::getTrigRight(PAD_1) != 0);
+        break;
+    case FAIRY_BUTTON_LEFT:
+    default:
+        actionPressed = (mDoCPd_c::getTrigLeft(PAD_1) != 0);
+        break;
+    }
+
+    if (lockedOnEnemy && actionPressed) {
+        switch (mColorId) {
+        case FAIRY_COLOR_BLUE:
+        case FAIRY_COLOR_ORANGE: {
+            if (mFrozenId == k_noActorId) {
+                mAffectSlow = (mColorId == FAIRY_COLOR_BLUE);
+                mFrozenId = fopAcM_GetID(lockTarget);
+                mFrozenTimer = mAffectSlow ? k_naviSlowFrames : k_tatlFreezeFrames;
+                fpcM_PauseEnable(lockTarget, 1);
+            }
+            break;
+        }
+        case FAIRY_COLOR_PURPLE: {
+            cXyz bombPos = lockTarget->current.pos;
+            dBomb_c::createNormalBombExplode(&bombPos);
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
     tevStr.room_no = fopAcM_GetRoomNo(this);
     dKy_setLight_nowroom_actor(&tevStr);
 
+    const FairyTint_s& tint = getFairyTint(mColorId);
+
     if (sLightEnabled && s_hideBlend < 0.5f) {
-        GXColor lightCol = { k_naviBodyR, k_naviBodyG, k_naviBodyB, 0xFF };
+        GXColor lightCol = { tint.bodyR, tint.bodyG, tint.bodyB, 0xFF };
         if (dKy_Indoor_check()) {
             dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 50.0f, &lightCol, 1.0f, 0, 3);
         } else if (dKy_daynight_check()) {
@@ -249,8 +354,8 @@ int maFairyCompanion_c::Execute() {
         }
     }
 
-    const GXColor prmColor = { k_naviPrmR, k_naviPrmG, k_naviPrmB, 0xFF };
-    const GXColor envColor = { k_naviEnvR, k_naviEnvG, k_naviEnvB, 0xFF };
+    const GXColor prmColor = { tint.prmR, tint.prmG, tint.prmB, 0xFF };
+    const GXColor envColor = { tint.envR, tint.envG, tint.envB, 0xFF };
 
     if (s_hideBlend < 0.5f && ++mParticleTimer >= k_particleInterval) {
         mParticleTimer = 0;
@@ -266,9 +371,10 @@ int maFairyCompanion_c::Execute() {
 
     if (s_hideBlend < 0.5f && ++mAuraTimer >= k_auraInterval) {
         mAuraTimer = 0;
-        const GXColor auraCol = { k_naviAuraR, k_naviAuraG, k_naviAuraB, 0xFF };
+        const GXColor auraCol = { tint.auraR, tint.auraG, tint.auraB, 0xFF };
         const f32 pulse = 0.75f + 0.25f * std::sin(mBobPhase * 2.0f);
-        const u8 auraAlpha = hasLockTarget ? 255 : static_cast<u8>(k_naviAuraAlpha * pulse);
+        const u8 pulsedAlpha = static_cast<u8>(tint.auraAlpha * pulse);
+        const u8 auraAlpha = lockedOnEnemy ? 255 : pulsedAlpha;
 
         mAuraId = dComIfGp_particle_set(mAuraId, 0x730, &current.pos, &tevStr, &shape_angle,
             NULL, auraAlpha, NULL, -1, &auraCol, &auraCol, NULL);
@@ -292,10 +398,11 @@ void maFairyCompanion_c::setBaseMtx() {
 
 void maFairyCompanion_c::applyFairyTint(J3DModel* i_model) {
     J3DModelData* modelData = i_model->getModelData();
+    const FairyTint_s& tint = getFairyTint(mColorId);
     J3DGXColorS10 tevCol;
-    tevCol.r = static_cast<s16>(k_naviBodyR);
-    tevCol.g = static_cast<s16>(k_naviBodyG);
-    tevCol.b = static_cast<s16>(k_naviBodyB);
+    tevCol.r = static_cast<s16>(tint.bodyR);
+    tevCol.g = static_cast<s16>(tint.bodyG);
+    tevCol.b = static_cast<s16>(tint.bodyB);
     tevCol.a = 0xFF;
 
     for (u16 i = 0; i < modelData->getMaterialNum(); i++) {
@@ -348,6 +455,6 @@ const ActorProfileDesc maFairyCompanion_c::sProfile = {
     0,
     0,
     0,
+    0,
     &l_maFairyCompanion_Method,
 };
-
