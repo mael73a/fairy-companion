@@ -440,14 +440,6 @@ static int maFairyCompanion_IsDelete(void*) {
     return 1;
 }
 
-static actor_method_class l_maFairyCompanion_Method = {
-    (process_method_func)maFairyCompanion_Create,
-    (process_method_func)maFairyCompanion_Delete,
-    (process_method_func)maFairyCompanion_Execute,
-    (process_method_func)maFairyCompanion_IsDelete,
-    (process_method_func)maFairyCompanion_Draw,
-};
-
 const ActorProfileDesc maFairyCompanion_c::sProfile = {
     MFAIRYC_NAME,
     fopAc_ACTOR_e,
@@ -456,5 +448,9 @@ const ActorProfileDesc maFairyCompanion_c::sProfile = {
     0,
     0,
     0,
-    &l_maFairyCompanion_Method,
+    maFairyCompanion_Create,
+    maFairyCompanion_Delete,
+    maFairyCompanion_Execute,
+    maFairyCompanion_IsDelete,
+    maFairyCompanion_Draw,
 };
