@@ -1,28 +1,27 @@
 #include "mods/service.hpp"
 #include "mods/svc/actor.h"
 #include "mods/svc/config.h"
-#include "mods/svc/hook.h"
 #include "mods/svc/log.h"
 #include "mods/svc/resource.h"
 #include "mods/svc/ui.h"
-#include "mods/svc/audio_res.h"
 
 #include "d/actor/d_a_player.h"
-#include "m_Do/m_Do_audio.h"
-#include "Z2AudioLib/Z2SeMgr.h"
 #include "ma_fairy_companion.hpp"
 
-#include <cstdio>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+#endif
 
 DEFINE_MOD();
 
 IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(ActorService, svc_actor);
 IMPORT_SERVICE(ConfigService, svc_config);
-IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(ResourceService, svc_resource);
 IMPORT_SERVICE(UiService, svc_ui);
-IMPORT_SERVICE(AudioResService, svc_audio_res);
 
 static bool s_registered = false;
 static bool s_hasCompanion = false;
@@ -44,84 +43,34 @@ static const char* k_fairyButtonNames[] = {
     "Pad-Right"
 };
 
-static constexpr uint16_t k_sfxMainWave   = 4557;
-static constexpr uint16_t k_sfxMuteWave   = 4693;
-static constexpr uint16_t k_sfxDummyWave  = 9999;
-static constexpr u32      k_sfxCarrierSe  = Z2SE_FAIRY_S_FLY_RTT;
-static constexpr float    k_sfxVolume     = 1.2f;
-static constexpr int      k_sfxPlayDelay  = 3;
-static constexpr int      k_sfxStopFrames = 45;
-static constexpr int      k_sfxStopFade   = 5;
-static constexpr int      k_sfxHoldFrames = 90;
-
 static const char* const k_sfxFiles[3] = {
     "res/sounds/OOT_Navi_In.wav",
     "res/sounds/OOT_Navi_Out.wav",
     "res/sounds/OOT_Navi_HeyListen.wav",
 };
 
-static AudioWaveHandle       s_sfxMain = 0, s_sfxMute = 0, s_sfxDummy = 0;
-static AudioSoundTableHandle s_sfxFx = 0;
-static int s_sfxPlayIn = 0, s_sfxRestoreIn = 0, s_sfxStopIn = 0;
+static std::vector<uint8_t> s_wavBuffers[3];
 
-static void sfxLog(const char* what, ModResult r) {
-    char text[96];
-    std::snprintf(text, sizeof(text), "FAIRY SFX: %s result=%d", what, static_cast<int>(r));
-    svc_log->info(mod_ctx, text);
-}
-
-static void sfxRelease() {
-    if (s_sfxMain) { svc_audio_res->remove_wave(mod_ctx, s_sfxMain); s_sfxMain = 0; }
-    if (s_sfxMute) { svc_audio_res->remove_wave(mod_ctx, s_sfxMute); s_sfxMute = 0; }
-    if (s_sfxFx)   { svc_audio_res->remove_sound_table(mod_ctx, s_sfxFx); s_sfxFx = 0; }
-}
-
-static void sfxPoke() {
-    if (s_sfxDummy) { svc_audio_res->remove_wave(mod_ctx, s_sfxDummy); s_sfxDummy = 0; }
-    svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS, k_sfxDummyWave,
-        "res/sounds/silence.wav", svc_audio_res->default_wave_info,
-        &s_sfxDummy);
-}
-
-static void sfxRestore() {
-    sfxRelease();
-    sfxPoke();
-    s_sfxPlayIn = s_sfxRestoreIn = 0;
-    s_sfxStopIn = 0;
+static void loadAllWavs() {
+    for (int i = 0; i < 3; i++) {
+        size_t size = 0;
+        if (svc_resource->read_file(mod_ctx, k_sfxFiles[i], nullptr, 0, &size) == MOD_OK && size > 0) {
+            s_wavBuffers[i].resize(size);
+            svc_resource->read_file(mod_ctx, k_sfxFiles[i], s_wavBuffers[i].data(), size, &size);
+            svc_log->info(mod_ctx, k_sfxFiles[i]);
+        } else {
+            svc_log->error(mod_ctx, k_sfxFiles[i]);
+        }
+    }
 }
 
 void maFairySfx_play(int sfxId) {
     if (sfxId < 0 || sfxId > 2) return;
-
-    mDoAud_seStop(k_sfxCarrierSe, 0);
-    sfxRelease();
-
-    sfxLog("main", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
-        k_sfxMainWave, k_sfxFiles[sfxId], svc_audio_res->default_wave_info, &s_sfxMain));
-    sfxLog("mute", svc_audio_res->replace_wave(mod_ctx, AUDIO_WAVE_BANK_SOUND_EFFECTS,
-        k_sfxMuteWave, "res/sounds/silence.wav", svc_audio_res->default_wave_info, &s_sfxMute));
-
-    AudioSoundTableEffectInfo fx = *svc_audio_res->default_effect_info;
-    fx.volume = k_sfxVolume;
-    fx.ignore_distance_volume = true;
-    fx.ignore_distance_fx_mix = true;
-    sfxLog("fx", svc_audio_res->replace_sound_table_effect(mod_ctx, SE_CATEGORY_CHARA_SE, 0xD8,
-        &fx, &s_sfxFx));
-
-    s_sfxPlayIn = k_sfxPlayDelay;
-    s_sfxStopIn = k_sfxPlayDelay + k_sfxStopFrames;
-    s_sfxRestoreIn = k_sfxHoldFrames;
-}
-static void sfxTick() {
-    if (s_sfxPlayIn > 0 && --s_sfxPlayIn == 0) {
-        mDoAud_seStartMenu(k_sfxCarrierSe);
+#ifdef _WIN32
+    if (!s_wavBuffers[sfxId].empty()) {
+        PlaySoundA(reinterpret_cast<LPCSTR>(s_wavBuffers[sfxId].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
-    if (s_sfxStopIn > 0 && --s_sfxStopIn == 0) {
-        mDoAud_seStop(k_sfxCarrierSe, k_sfxStopFade);
-    }
-    if (s_sfxRestoreIn > 0 && --s_sfxRestoreIn == 0) {
-        sfxRestore();
-    }
+#endif
 }
 
 static void onColorVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
@@ -199,14 +148,13 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     panel.build = buildFairyPanel;
     if (svc_ui->register_mods_panel(mod_ctx, &panel) != MOD_OK) return MOD_ERROR;
 
-    sfxPoke();
+    loadAllWavs();
     maFairyHud_init();
     s_hudInitialized = true;
     return MOD_OK;
 }
 
 MOD_EXPORT ModResult mod_update(ModError*) {
-    sfxTick();
     daPy_py_c* player = daPy_getPlayerActorClass();
     if (player == nullptr || !s_registered) return MOD_OK;
 
@@ -224,7 +172,10 @@ MOD_EXPORT ModResult mod_update(ModError*) {
 }
 
 MOD_EXPORT ModResult mod_shutdown(ModError*) {
-    sfxRestore();
+#ifdef _WIN32
+    PlaySoundA(nullptr, nullptr, 0);
+#endif
+    for (int i = 0; i < 3; i++) s_wavBuffers[i].clear();
     if (s_hasCompanion) { svc_actor->delete_actor(mod_ctx, s_companionId); s_hasCompanion = false; }
     if (s_registered) { svc_actor->unregister_actor(mod_ctx, maFairyCompanion_c::sActorHandle); s_registered = false; }
     if (s_hudInitialized) { maFairyHud_shutdown(); s_hudInitialized = false; }
