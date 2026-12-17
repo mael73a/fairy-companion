@@ -114,7 +114,7 @@ static f32 updateHideBlend(bool hasLockTarget) {
 }
 
 u8          maFairyCompanion_c::sSelectedColor = FAIRY_COLOR_BLUE;
-u8          maFairyCompanion_c::sLightLevel    = 3;
+u8          maFairyCompanion_c::sLightLevel    = 2;
 u8          maFairyCompanion_c::sActionButton  = FAIRY_BUTTON_LEFT;
 bool        maFairyCompanion_c::sAbilityReady  = false;
 u32         maFairyCompanion_c::sExecTick      = 0;
@@ -144,6 +144,14 @@ cPhs_Step maFairyCompanion_c::create() {
     fopAcM_SetMax(this, 50.0f, 50.0f, 50.0f);
 
     mSound.init(&current.pos, &eyePos, 3, 1);
+
+    mLight.mPosition = current.pos;
+    mLight.mColor.r = 35;
+    mLight.mColor.g = 140;
+    mLight.mColor.b = 230;
+    mLight.mPow = 130.0f;
+    mLight.mFluctuation = 0.0f;
+    dKy_efplight_set(&mLight);
 
     mOrbitAngle = 0.0f;
     mSwayPhase = 0.0f;
@@ -191,6 +199,7 @@ void maFairyCompanion_c::releaseFrozen() {
 }
 
 int maFairyCompanion_c::Delete() {
+    dKy_efplight_cut(&mLight);
     releaseFrozen();
     resetHideState();
     if (heap != NULL && mpModelMorf != NULL) {
@@ -344,21 +353,26 @@ int maFairyCompanion_c::Execute() {
 
     const FairyTint_s& tint = getFairyTint(mColorId);
 
-    // Luz suave tono Navi con radio de candil y 120 FPS estables
-        if (sLightLevel > 0 && s_hideBlend < 0.5f) {
-        GXColor lightCol = { 45, 160, 245, 0xFF };
-        f32 radius = 200.0f;
-        f32 power  = 1.0f;
+    // Luz real siempre activa en Link humano con 5 niveles de intensidad
+    if (sLightLevel > 0 && s_hideBlend < 0.5f) {
+        if ((sExecTick & 1) == 0) {
+            mLight.mPosition = current.pos;
+        }
+        mLight.mColor.r = 35;
+        mLight.mColor.g = 140;
+        mLight.mColor.b = 230;
 
+        f32 targetPow = 130.0f;
         switch (sLightLevel) {
-        case 1: radius = 110.0f; power = 0.65f; break;
-        case 2: radius = 180.0f; power = 1.05f; break;
-        case 3: radius = 260.0f; power = 1.45f; break;
-        case 4: radius = 360.0f; power = 2.10f; break;
+        case 1: targetPow = 75.0f;  break;
+        case 2: targetPow = 130.0f; break;
+        case 3: targetPow = 190.0f; break;
+        case 4: targetPow = 260.0f; break;
         default: break;
         }
-
-        dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, radius, &lightCol, power, 0, 3);
+        mLight.mPow = targetPow;
+    } else {
+        mLight.mPow = 0.0f;
     }
 
     const GXColor prmColor = { tint.prmR, tint.prmG, tint.prmB, 0xFF };
