@@ -145,6 +145,14 @@ cPhs_Step maFairyCompanion_c::create() {
 
     mSound.init(&current.pos, &eyePos, 3, 1);
 
+    mLight.mPosition = current.pos;
+    mLight.mColor.r = 40;
+    mLight.mColor.g = 170;
+    mLight.mColor.b = 255;
+    mLight.mPow = 450.0f;
+    mLight.mFluctuation = 40.0f;
+    dKy_efplight_set(&mLight);
+
     mOrbitAngle = 0.0f;
     mSwayPhase = 0.0f;
     mBobPhase = 1.5f;
@@ -191,6 +199,7 @@ void maFairyCompanion_c::releaseFrozen() {
 }
 
 int maFairyCompanion_c::Delete() {
+    dKy_efplight_cut(&mLight);
     releaseFrozen();
     resetHideState();
     if (heap != NULL && mpModelMorf != NULL) {
@@ -220,7 +229,6 @@ int maFairyCompanion_c::Execute() {
     const bool lockedOnEnemy = (lockTarget != NULL && fopAcM_IsActor(lockTarget) && lockTarget->group == fopAc_ENEMY_e);
     sAbilityReady = lockedOnEnemy;
 
-    // --- Hide & seek & Hey! --------------------------------------------
     static bool s_prevHasLockTarget = false;
     const bool prevWantHidden = s_wantHidden;
     updateHideSchedule(hasLockTarget);
@@ -345,13 +353,15 @@ int maFairyCompanion_c::Execute() {
 
     const FairyTint_s& tint = getFairyTint(mColorId);
 
+    mLight.mPosition = current.pos;
     if (sLightEnabled && s_hideBlend < 0.5f) {
-        GXColor lightCol = { tint.bodyR, tint.bodyG, tint.bodyB, 0xFF };
-        if (dKy_Indoor_check()) {
-            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 50.0f, &lightCol, 1.0f, 0, 3);
-        } else if (dKy_daynight_check()) {
-            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 50.0f, &lightCol, 0.5f, 0, 3);
-        }
+        mLight.mColor.r = 40;
+        mLight.mColor.g = 170;
+        mLight.mColor.b = 255;
+        const f32 targetPow = (dKy_Indoor_check() || dKy_daynight_check()) ? 500.0f : 320.0f;
+        mLight.mPow += (targetPow - mLight.mPow) * 0.15f;
+    } else {
+        mLight.mPow += (0.0f - mLight.mPow) * 0.25f;
     }
 
     const GXColor prmColor = { tint.prmR, tint.prmG, tint.prmB, 0xFF };
