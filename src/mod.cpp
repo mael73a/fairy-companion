@@ -39,6 +39,14 @@ static const char* k_fairyColorNames[] = {
     "Tael (Purple)"
 };
 
+static const char* k_fairyLightNames[] = {
+    "Off",
+    "Low (Soft)",
+    "Medium (Balanced)",
+    "High (Lantern)",
+    "Max (Bright)"
+};
+
 static const char* k_fairyButtonNames[] = {
     "Pad-Left",
     "Pad-Right"
@@ -89,7 +97,7 @@ static void onColorVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue
 }
 
 static void onLightVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    maFairyCompanion_c::setLightEnabled(value->bool_value);
+    maFairyCompanion_c::setLightLevel(static_cast<u8>(value->int_value));
 }
 
 static void onButtonVarChanged(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
@@ -108,10 +116,12 @@ static ModResult buildFairyPanel(ModContext* ctx, UiElementHandle pane, void*, M
     if (result != MOD_OK) return result;
 
     UiControlDesc light = UI_CONTROL_DESC_INIT;
-    light.kind = UI_CONTROL_TOGGLE;
-    light.label = "Fairy Light";
+    light.kind = UI_CONTROL_DROPDOWN;
+    light.label = "Light Brightness";
     light.binding = UI_BINDING_CONFIG_VAR;
     light.config_var = s_lightVar;
+    light.options = k_fairyLightNames;
+    light.option_count = sizeof(k_fairyLightNames) / sizeof(k_fairyLightNames[0]);
     result = svc_ui->pane_add_control(ctx, pane, &light, nullptr);
     if (result != MOD_OK) return result;
 
@@ -137,7 +147,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     svc_config->subscribe(mod_ctx, s_colorVar, onColorVarChanged, nullptr, nullptr);
 
     ConfigVarDesc light = CONFIG_VAR_DESC_INIT;
-    light.name = "fairy-light"; light.type = CONFIG_VAR_BOOL; light.default_bool = true;
+    light.name = "fairy-light-level"; light.type = CONFIG_VAR_INT; light.default_int = 3;
     if (svc_config->register_var(mod_ctx, &light, &s_lightVar) != MOD_OK) return MOD_ERROR;
     svc_config->subscribe(mod_ctx, s_lightVar, onLightVarChanged, nullptr, nullptr);
 
@@ -149,8 +159,8 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     int64_t savedColor = FAIRY_COLOR_BLUE; svc_config->get_int(mod_ctx, s_colorVar, &savedColor);
     maFairyCompanion_c::setSelectedColor(static_cast<u8>(savedColor));
 
-    bool savedLight = true; svc_config->get_bool(mod_ctx, s_lightVar, &savedLight);
-    maFairyCompanion_c::setLightEnabled(savedLight);
+    int64_t savedLight = 3; svc_config->get_int(mod_ctx, s_lightVar, &savedLight);
+    maFairyCompanion_c::setLightLevel(static_cast<u8>(savedLight));
 
     int64_t savedButton = FAIRY_BUTTON_LEFT; svc_config->get_int(mod_ctx, s_buttonVar, &savedButton);
     maFairyCompanion_c::setActionButton(static_cast<u8>(savedButton));
