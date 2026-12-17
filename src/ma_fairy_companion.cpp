@@ -345,13 +345,20 @@ int maFairyCompanion_c::Execute() {
     const FairyTint_s& tint = getFairyTint(mColorId);
 
     // Luz suave tono Navi con radio de candil y 120 FPS estables
-    if (sLightEnabled && s_hideBlend < 0.5f) {
+        if (sLightLevel > 0 && s_hideBlend < 0.5f) {
         GXColor lightCol = { 45, 160, 245, 0xFF };
-        if (dKy_Indoor_check()) {
-            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 260.0f, &lightCol, 1.35f, 0, 3);
-        } else if (dKy_daynight_check()) {
-            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 260.0f, &lightCol, 0.95f, 0, 3);
+        f32 radius = 200.0f;
+        f32 power  = 1.0f;
+
+        switch (sLightLevel) {
+        case 1: radius = 110.0f; power = 0.65f; break;
+        case 2: radius = 180.0f; power = 1.05f; break;
+        case 3: radius = 260.0f; power = 1.45f; break;
+        case 4: radius = 360.0f; power = 2.10f; break;
+        default: break;
         }
+
+        dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, radius, &lightCol, power, 0, 3);
     }
 
     const GXColor prmColor = { tint.prmR, tint.prmG, tint.prmB, 0xFF };
