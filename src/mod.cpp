@@ -147,7 +147,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     svc_config->subscribe(mod_ctx, s_colorVar, onColorVarChanged, nullptr, nullptr);
 
     ConfigVarDesc light = CONFIG_VAR_DESC_INIT;
-    light.name = "fairy-light-level"; light.type = CONFIG_VAR_INT; light.default_int = 3;
+    light.name = "fairy-light-level"; light.type = CONFIG_VAR_INT; light.default_int = 2;
     if (svc_config->register_var(mod_ctx, &light, &s_lightVar) != MOD_OK) return MOD_ERROR;
     svc_config->subscribe(mod_ctx, s_lightVar, onLightVarChanged, nullptr, nullptr);
 
@@ -159,7 +159,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
     int64_t savedColor = FAIRY_COLOR_BLUE; svc_config->get_int(mod_ctx, s_colorVar, &savedColor);
     maFairyCompanion_c::setSelectedColor(static_cast<u8>(savedColor));
 
-    int64_t savedLight = 3; svc_config->get_int(mod_ctx, s_lightVar, &savedLight);
+    int64_t savedLight = 2; svc_config->get_int(mod_ctx, s_lightVar, &savedLight);
     maFairyCompanion_c::setLightLevel(static_cast<u8>(savedLight));
 
     int64_t savedButton = FAIRY_BUTTON_LEFT; svc_config->get_int(mod_ctx, s_buttonVar, &savedButton);
