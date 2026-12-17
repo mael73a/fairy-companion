@@ -145,14 +145,6 @@ cPhs_Step maFairyCompanion_c::create() {
 
     mSound.init(&current.pos, &eyePos, 3, 1);
 
-    mLight.mPosition = current.pos;
-    mLight.mColor.r = 40;
-    mLight.mColor.g = 170;
-    mLight.mColor.b = 255;
-    mLight.mPow = 450.0f;
-    mLight.mFluctuation = 40.0f;
-    dKy_efplight_set(&mLight);
-
     mOrbitAngle = 0.0f;
     mSwayPhase = 0.0f;
     mBobPhase = 1.5f;
@@ -199,7 +191,6 @@ void maFairyCompanion_c::releaseFrozen() {
 }
 
 int maFairyCompanion_c::Delete() {
-    dKy_efplight_cut(&mLight);
     releaseFrozen();
     resetHideState();
     if (heap != NULL && mpModelMorf != NULL) {
@@ -353,15 +344,14 @@ int maFairyCompanion_c::Execute() {
 
     const FairyTint_s& tint = getFairyTint(mColorId);
 
-    mLight.mPosition = current.pos;
+    // Luz suave tono Navi con radio de candil y 120 FPS estables
     if (sLightEnabled && s_hideBlend < 0.5f) {
-        mLight.mColor.r = 40;
-        mLight.mColor.g = 170;
-        mLight.mColor.b = 255;
-        const f32 targetPow = (dKy_Indoor_check() || dKy_daynight_check()) ? 500.0f : 320.0f;
-        mLight.mPow += (targetPow - mLight.mPow) * 0.15f;
-    } else {
-        mLight.mPow += (0.0f - mLight.mPow) * 0.25f;
+        GXColor lightCol = { 45, 160, 245, 0xFF };
+        if (dKy_Indoor_check()) {
+            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 260.0f, &lightCol, 1.35f, 0, 3);
+        } else if (dKy_daynight_check()) {
+            dKy_WolfEyeLight_set(&current.pos, 0.0f, 0.0f, 260.0f, &lightCol, 0.95f, 0, 3);
+        }
     }
 
     const GXColor prmColor = { tint.prmR, tint.prmG, tint.prmB, 0xFF };
