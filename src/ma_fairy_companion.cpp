@@ -114,7 +114,7 @@ static f32 updateHideBlend(bool hasLockTarget) {
 }
 
 u8          maFairyCompanion_c::sSelectedColor = FAIRY_COLOR_BLUE;
-bool        maFairyCompanion_c::sLightEnabled  = true;
+u8          maFairyCompanion_c::sLightLevel    = 3;
 u8          maFairyCompanion_c::sActionButton  = FAIRY_BUTTON_LEFT;
 bool        maFairyCompanion_c::sAbilityReady  = false;
 u32         maFairyCompanion_c::sExecTick      = 0;
