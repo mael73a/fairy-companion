@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mods/svc/actor.h"
+#include "d/d_kankyo.h"
 #include "f_op/f_op_actor.h"
 #include "SSystem/SComponent/c_phase.h"
 #include "Z2AudioLib/Z2Creature.h"
@@ -30,6 +31,7 @@ class maFairyCompanion_c : public fopAc_ac_c {
 public:
     mDoExt_McaMorfSO* mpModelMorf;
     Z2Creature        mSound;
+    LIGHT_INFLUENCE   mLight;
 
     f32 mOrbitAngle;
     f32 mSwayPhase;
@@ -63,7 +65,6 @@ public:
     static void setSelectedColor(u8 colorId);
     static u8   getSelectedColor() { return sSelectedColor; }
 
-    // 0 = Off, 1 = Low, 2 = Medium, 3 = High (Lantern), 4 = Max
     static u8   sLightLevel;
     static void setLightLevel(u8 level) { sLightLevel = (level <= 4) ? level : 2; }
     static u8   getLightLevel() { return sLightLevel; }
