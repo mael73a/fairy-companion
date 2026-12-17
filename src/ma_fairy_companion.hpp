@@ -63,9 +63,10 @@ public:
     static void setSelectedColor(u8 colorId);
     static u8   getSelectedColor() { return sSelectedColor; }
 
-    static bool sLightEnabled;
-    static void setLightEnabled(bool enabled) { sLightEnabled = enabled; }
-    static bool getLightEnabled() { return sLightEnabled; }
+    // 0 = Off, 1 = Low, 2 = Medium, 3 = High (Lantern), 4 = Max
+    static u8   sLightLevel;
+    static void setLightLevel(u8 level) { sLightLevel = (level <= 4) ? level : 2; }
+    static u8   getLightLevel() { return sLightLevel; }
 
     static u8   sActionButton;
     static void setActionButton(u8 button) {
