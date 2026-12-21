@@ -40,15 +40,25 @@ struct FairyTint_s {
 };
 
 static const FairyTint_s k_fairyTints[] = {
-    {   0, 117, 235,   80, 180, 255,   20,  60, 200,   70, 170, 255, 140 }, // Navi
-    { 200, 150,  20,  255, 190,  70,  200,  90,  10,  255, 175,  60, 140 }, // Tatl
-    { 204,   0, 240,  102,   0,  80,  100,  20, 200,  175,  90, 255, 140 }, // Tael
-    {  50, 255,  80,  110, 255, 140,   20, 180,  50,   90, 255, 120, 140 }, // Green
+    {   0, 117, 235,   80, 180, 255,   20,  60, 200,   70, 170, 255, 140 }, // 0: Navi (Azul)
+    { 200, 150,  20,  255, 190,  70,  200,  90,  10,  255, 175,  60, 140 }, // 1: Tatl (Naranja)
+    { 204,   0, 240,  102,   0,  80,  100,  20, 200,  175,  90, 255, 140 }, // 2: Tael (Morado)
+    {  50, 255,  80,  110, 255, 140,   20, 180,  50,   90, 255, 120, 140 }, // 3: Verde
+};
+
+// Tinte rojo vivo para cuando Navi fija un enemigo con Z/L
+static const FairyTint_s k_enemyRedTint = {
+    255,  30,  25,  255,  70,  50,  210,  20,  15,  255,  55,  40, 220
 };
 
 static constexpr u8 k_fairyTintCount = static_cast<u8>(sizeof(k_fairyTints) / sizeof(k_fairyTints[0]));
 
-static inline const FairyTint_s& getFairyTint(u8 colorId) {
+static bool s_isEnemyLocked = false;
+
+static inline const FairyTint_s& getActiveTint(u8 colorId) {
+    if (s_isEnemyLocked) {
+        return k_enemyRedTint;
+    }
     if (colorId >= k_fairyTintCount) colorId = FAIRY_COLOR_BLUE;
     return k_fairyTints[colorId];
 }
@@ -81,6 +91,7 @@ static void resetHideState() {
     s_stateTimer = -1;
     s_hideBlend = 0.0f;
     s_baseScale = 0.0f;
+    s_isEnemyLocked = false;
 }
 
 static void updateHideSchedule(bool hasLockTarget) {
@@ -228,6 +239,7 @@ int maFairyCompanion_c::Execute() {
     fopAc_ac_c* lockTarget = hasLockTarget ? attention->LockonTarget(0) : NULL;
     const bool lockedOnEnemy = (lockTarget != NULL && fopAcM_IsActor(lockTarget) && lockTarget->group == fopAc_ENEMY_e);
     sAbilityReady = lockedOnEnemy;
+    s_isEnemyLocked = lockedOnEnemy;
 
     static bool s_prevHasLockTarget = false;
     const bool prevWantHidden = s_wantHidden;
@@ -351,16 +363,22 @@ int maFairyCompanion_c::Execute() {
     tevStr.room_no = fopAcM_GetRoomNo(this);
     dKy_setLight_nowroom_actor(&tevStr);
 
-    const FairyTint_s& tint = getFairyTint(mColorId);
+    const FairyTint_s& tint = getActiveTint(mColorId);
 
-    // Luz real siempre activa en Link humano con 5 niveles de intensidad
+    // Luz real siempre activa en Link humano (cambia a rojo si fija a un enemigo)
     if (sLightLevel > 0 && s_hideBlend < 0.5f) {
         if ((sExecTick & 1) == 0) {
             mLight.mPosition = current.pos;
         }
-        mLight.mColor.r = 35;
-        mLight.mColor.g = 140;
-        mLight.mColor.b = 230;
+        if (s_isEnemyLocked) {
+            mLight.mColor.r = 235;
+            mLight.mColor.g = 40;
+            mLight.mColor.b = 30;
+        } else {
+            mLight.mColor.r = 35;
+            mLight.mColor.g = 140;
+            mLight.mColor.b = 230;
+        }
 
         f32 targetPow = 130.0f;
         switch (sLightLevel) {
@@ -419,7 +437,7 @@ void maFairyCompanion_c::setBaseMtx() {
 
 void maFairyCompanion_c::applyFairyTint(J3DModel* i_model) {
     J3DModelData* modelData = i_model->getModelData();
-    const FairyTint_s& tint = getFairyTint(mColorId);
+    const FairyTint_s& tint = getActiveTint(mColorId);
     J3DGXColorS10 tevCol;
     tevCol.r = static_cast<s16>(tint.bodyR);
     tevCol.g = static_cast<s16>(tint.bodyG);
